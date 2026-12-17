@@ -4,6 +4,15 @@
 
 连接车辆后可读取并切换仪表显示状态，写入后会回读确认。也可添加控制栏磁贴「一键25km/h」方便控制
 
+## 双版本
+
+本项目提供 Android 和 iOS 双版本
+
+- `Mzmix-DisplayFix.apk` 为 Android 版
+- `Mzmix-DisplayFix-iOS.ipa` 为 iOS 版，未签名，需自行签名安装，源码在 `ios/` 目录
+
+本项目未经实机测试，使用中出了问题作者不负责，后果由使用者自行承担
+
 ## 声明
 
 本项目仅供个人使用与学习交流，不用于任何商业用途，也不出售、不收费
@@ -25,3 +34,12 @@ export ANDROID_SDK=/path/to/android-sdk
 ```
 
 产物为未签名 APK，请使用自己的签名密钥自行签名安装。仓库不包含任何签名密钥
+
+iOS 版在 macOS 上构建：
+
+```bash
+cd ios
+./build-macos.sh
+```
+
+产物为未签名 `Mzmix-DisplayFix-iOS.ipa`，请自行签名安装。推送 `ios/` 目录变更到 main 时，GitHub Actions 工作流 `Build iOS` 会自动构建并上传 IPA 产物，也可在 Actions 页面手动触发

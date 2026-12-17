@@ -1,0 +1,35 @@
+name: Build iOS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/build-ios.yml'
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build unsigned IPA
+        working-directory: ios
+        run: ./build-macos.sh
+
+      - name: Verify IPA contents
+        working-directory: ios
+        run: |
+          unzip -l Mzmix-DisplayFix-iOS.ipa
+          test -f Payload/MzmixDisplayFix.app/Info.plist
+          test -f Payload/MzmixDisplayFix.app/AppIcon1024.png
+          test -f Payload/MzmixDisplayFix.app/misans_regular.ttf
+          file Payload/MzmixDisplayFix.app/MzmixDisplayFix
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mzmix-DisplayFix-iOS
+          path: ios/Mzmix-DisplayFix-iOS.ipa
+          if-no-files-found: error

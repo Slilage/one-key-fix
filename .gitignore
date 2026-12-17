@@ -4,3 +4,6 @@ build/
 *.jks
 *.pass
 local.properties
+*.ipa
+Payload/
+ios/build/
