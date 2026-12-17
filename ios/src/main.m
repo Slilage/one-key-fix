@@ -1,4 +1,4 @@
-// Mzmix显示修复 iOS v1.0.0
+// Mzmix显示修复 iOS v1.0.1
 // Ported from Android Mzmix-DisplayFix (one-key-fix):
 //   DisplayCapProtocol.java, NinebotEncryption2.java, VehicleBleClient.java,
 //   EncryptedNotificationBuffer.java, MainActivity.java, PairingKeyStore.java
@@ -107,6 +107,7 @@ extern void arc4random_buf(void *, size_t);
 @end
 @interface NSDictionary : NSObject
 - (id)objectForKey:(id)k;
+- (NSArray *)allKeys;
 @end
 @interface NSMutableDictionary : NSDictionary
 + (id)dictionary;
@@ -118,6 +119,8 @@ extern void arc4random_buf(void *, size_t);
 - (void)setObject:(id)o forKey:(NSString *)k;
 - (void)setBool:(BOOL)v forKey:(NSString *)k;
 - (BOOL)boolForKey:(NSString *)k;
+- (void)removeObjectForKey:(NSString *)k;
+- (NSDictionary *)dictionaryRepresentation;
 - (BOOL)synchronize;
 @end
 @interface NSUUID : NSObject
@@ -491,7 +494,7 @@ static BOOL displayCapIsReply(const uint8_t *f, NSUInteger n) {
 
 // ---- App ----
 enum { PEND_NONE = 0, PEND_PRECOMM, PEND_PAIR, PEND_AUTH, PEND_DISPLAY };
-enum { AUTH_NONE = 0, AUTH_LOGIN, AUTH_PAIR };
+enum { AUTH_NONE = 0, AUTH_PAIR };
 
 static UIColor *rgb(int r, int g, int b) {
     return [UIColor colorWithRed:r/255.0 green:g/255.0 blue:b/255.0 alpha:1.0];
@@ -529,7 +532,6 @@ static UIFont *fontBold(CGFloat s) { return fontNamed(@"MiSans-Bold", s, YES); }
     NSMutableArray *_hits; // NSDictionary: peripheral, name, rssi
     // identity
     BOOL _hasIdentity;
-    BOOL _savedKey;
     NSData *_authParam;
     NSData *_serialBytes;
     NSString *_serial;
@@ -703,14 +705,24 @@ static UIFont *fontBold(CGFloat s) { return fontNamed(@"MiSans-Bold", s, YES); }
     [actions addSubview:_disconnectButton];
     y += 202 + 22;
 
-    UILabel *note = [self label:@"配对密钥只保存在本机 首次需在此 App 内配对一次（按车辆按键确认）；配对会更新车辆连接密钥，另一 App 若无法认证，在那边重新配对即可"
+    UILabel *note = [self label:@"每次连接都需在此 App 内重新配对（按车辆按键确认），不保存密钥；配对会更新车辆连接密钥，另一 App 若无法认证，在那边重新配对即可"
                            size:14 color:rgb(168,168,176) bold:NO];
     [note setFrame:CGRectMake(38, y, cw - 32, 84)];
     [note setTextAlignment:1];
     [content addSubview:note];
     (void)H;
 
+    // Old versions saved the pairing key and reused it next connection,
+    // which the vehicle rejects. Keys are no longer saved; wipe old ones.
     NSUserDefaults *defs = [NSUserDefaults standardUserDefaults];
+    NSArray *oldKeys = [[defs dictionaryRepresentation] allKeys];
+    for (NSUInteger i = 0; i < [oldKeys count]; i++) {
+        NSString *k = [oldKeys objectAtIndex:i];
+        if ([k hasPrefix:@"pairing_key_"]) [defs removeObjectForKey:k];
+    }
+    [defs removeObjectForKey:@"last_device_id"];
+    [defs removeObjectForKey:@"last_device_name"];
+    [defs synchronize];
     if ([defs boolForKey:@"known"]) {
         _hasState = YES;
         _lastState = [defs boolForKey:@"enabled"];
@@ -1041,7 +1053,7 @@ static NSData *hexData(const uint8_t *b, NSUInteger n) {
     return [NSData dataWithBytes:b length:n];
 }
 
-// ---- Handshake: precomm -> identity -> login or pair prompt ----
+// ---- Handshake: precomm -> identity -> fresh pairing prompt ----
 - (void)startHandshake {
     if (!_deviceName || [_deviceName length] == 0) {
         [self fail:@"蓝牙广播名称不可用，无法派生 Encryption2 初始密钥"];
@@ -1063,7 +1075,8 @@ static NSData *hexData(const uint8_t *b, NSUInteger n) {
     }
 }
 - (void)onIdentityFrame:(const uint8_t *)f length:(NSUInteger)n {
-    _savedKey = f[6] != 0;
+    // f[6] only says the vehicle holds a BLE password from an earlier
+    // pairing; never reused, every connection pairs fresh.
     [_authParam release]; _authParam = [[NSData dataWithBytes:f+7 length:16] retain];
     [_serialBytes release]; _serialBytes = [[NSData dataWithBytes:f+23 length:14] retain];
     char buf[15]; int bi = 0;
@@ -1092,41 +1105,8 @@ static NSData *hexData(const uint8_t *b, NSUInteger n) {
     _hasIdentity = YES;
     [_deviceView setText:[NSString stringWithFormat:@"MzMix 2024 · SN ****%@",
         [_serial substringFromIndex:[_serial length] - 4]]];
-    NSData *key = [self loadKey];
-    if (_savedKey && key) {
-        _busy = YES; [self refresh];
-        [self status:@"正在用本机保存的密钥认证…"];
-        [self loginWithKey:key];
-    } else {
-        [self status:@"请点击“配对认证”完成连接"];
-        [self refresh];
-    }
-}
-- (NSString *)keyDefaultsKey {
-    return [NSString stringWithFormat:@"pairing_key_%@", _peripheralId ? _peripheralId : @"device"];
-}
-- (NSData *)loadKey {
-    id v = [[NSUserDefaults standardUserDefaults] objectForKey:[self keyDefaultsKey]];
-    if (v && [v isKindOfClass:[NSData class]] && [(NSData *)v length] == 16) return v;
-    return nil;
-}
-- (void)saveKey:(NSData *)key {
-    NSUserDefaults *defs = [NSUserDefaults standardUserDefaults];
-    [defs setObject:key forKey:[self keyDefaultsKey]];
-    [defs synchronize];
-}
-- (void)loginWithKey:(NSData *)key {
-    if (!_savedKey) {
-        _busy = NO;
-        [self status:@"车辆没有已保存的 BLE 密码，请先临时配对"];
-        [self refresh];
-        return;
-    }
-    _authMode = AUTH_LOGIN;
-    enc2Establish(&_enc, [key bytes], [_authParam bytes]);
-    _counter = 2;
-    _highestReceived = -1;
-    [self authenticate];
+    [self status:@"请点击“配对认证”完成连接"];
+    [self refresh];
 }
 - (void)authenticate {
     if (![self beginPending:PEND_AUTH initial:NO timeout:6.0]) {
@@ -1149,10 +1129,6 @@ static NSData *hexData(const uint8_t *b, NSUInteger n) {
     _authenticated = YES;
     _busy = NO;
     _authMode = AUTH_NONE;
-    NSUserDefaults *defs = [NSUserDefaults standardUserDefaults];
-    if (_peripheralId) [defs setObject:_peripheralId forKey:@"last_device_id"];
-    if (_deviceName) [defs setObject:_deviceName forKey:@"last_device_name"];
-    [defs synchronize];
     [self status:@"认证成功，已就绪"];
     [self refresh];
     [self readState];
@@ -1233,7 +1209,7 @@ static NSData *hexData(const uint8_t *b, NSUInteger n) {
     }
     enc2Establish(&_enc, [_pairSecret bytes], [_authParam bytes]);
     [_recvBuf setLength:0];
-    [self authenticate]; // _authMode stays AUTH_PAIR; key saved on auth success
+    [self authenticate]; // _authMode stays AUTH_PAIR; key is never saved
 }
 
 // ---- Display cap read / set + readback ----
@@ -1410,13 +1386,12 @@ static NSData *hexData(const uint8_t *b, NSUInteger n) {
                 [self status:@"配对失败：车辆拒绝认证"];
             } else {
                 _authMode = AUTH_NONE;
-                [self status:@"自动认证失败，请点“配对认证”"];
+                [self status:@"认证失败，请点“配对认证”"];
             }
             [self refresh];
             return;
         }
-        if (_authMode == AUTH_PAIR && _pairSecret) {
-            [self saveKey:[_pairSecret subdataWithRange:NSMakeRange(0, 16)]];
+        if (_authMode == AUTH_PAIR) {
             [self status:@"配对及认证成功"];
         }
         [self onAuthenticated];

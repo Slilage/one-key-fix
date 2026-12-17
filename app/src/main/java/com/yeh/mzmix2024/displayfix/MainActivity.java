@@ -40,7 +40,7 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
     private final Map<String, Hit> hits = new LinkedHashMap<>();
     private BluetoothAdapter adapter;
     private VehicleBleClient client;
-    private PairingKeyStore keyStore;
+    private boolean autoToggle;
     private VehicleBleClient.Identity identity;
     private String selectedAddress;
     private String selectedName;
@@ -67,7 +67,7 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
         super.onCreate(savedInstanceState);
         BluetoothManager bm = getSystemService(BluetoothManager.class);
         adapter = bm == null ? null : bm.getAdapter();
-        keyStore = new PairingKeyStore(this);
+        DisplayFixPrefs.clearLegacyKeys(this);
         client = new VehicleBleClient(this, this);
         buildUi();
         refresh();
@@ -75,6 +75,33 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
             lastState = DisplayFixPrefs.enabled(this);
             renderState();
         }
+        handleAutoToggle(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleAutoToggle(intent);
+    }
+
+    // QS tile entry: run the whole flow automatically (scan, fresh pairing,
+    // read, toggle, readback) instead of leaving the user on the home screen.
+    private void handleAutoToggle(Intent intent) {
+        if (intent == null || !intent.getBooleanExtra("auto_toggle", false)) return;
+        intent.removeExtra("auto_toggle");
+        if (client.isAuthenticated() && lastState != null && !busy) {
+            applyToggle(!lastState);
+            return;
+        }
+        autoToggle = true;
+        if (identity != null && !client.isAuthenticated() && !busy) {
+            status("磁贴切换：正在配对，请按车辆按键确认…");
+            doPair();
+            return;
+        }
+        if (busy || scanning) return;
+        status("磁贴切换：正在扫描车辆…");
+        startScan();
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
@@ -244,10 +271,10 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
         actions.addView(disconnectButton);
         root.addView(actions);
 
-        TextView tileHint = text("下拉控制栏添加「一键25km/h」磁贴，即可快速切换", 13, Color.rgb(140,140,150), false);
+        TextView tileHint = text("下拉控制栏添加「一键25km/h」磁贴，点按自动扫描配对并切换", 13, Color.rgb(140,140,150), false);
         tileHint.setGravity(Gravity.CENTER); tileHint.setPadding(dp(12), dp(4), dp(12), dp(10));
         root.addView(tileHint);
-        TextView note = text("与 Ninebot 独立共存，配对密钥分开保存 首次需在此 App 内配对一次（按车辆按键确认）；配对会更新车辆连接密钥，另一 App 若无法认证，在那边重新配对即可", 12, Color.rgb(168,168,176), false);
+        TextView note = text("每次连接都需在此 App 内重新配对（按车辆按键确认），不保存密钥；配对会更新车辆连接密钥，另一 App 若无法认证，在那边重新配对即可", 12, Color.rgb(168,168,176), false);
         note.setGravity(Gravity.CENTER); note.setPadding(dp(16), 0, dp(16), 0);
         root.addView(note);
 
@@ -364,12 +391,13 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
         catch (Exception ignored) {}
         refresh();
         if (hits.isEmpty()) {
+            autoToggle = false;
             status("未发现 Mzmix2024，请靠近车辆后重试");
             return;
         }
         List<Hit> list = new ArrayList<>(hits.values());
         list.sort(Comparator.comparingInt((Hit h) -> h.rssi).reversed());
-        if (list.size() == 1) { connect(list.get(0)); return; }
+        if (list.size() == 1 || autoToggle) { connect(list.get(0)); return; }
         String[] labels = new String[list.size()];
         for (int i = 0; i < list.size(); i++) {
             labels[i] = "MzMix 2024\n" + list.get(i).name + "  " + list.get(i).rssi + " dBm";
@@ -408,10 +436,10 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
         client.pair(identity).whenComplete((key, error) -> runOnUiThread(() -> {
             busy = false;
             if (error != null) {
+                autoToggle = false;
                 status("配对失败：" + safe(error));
                 refresh(); return;
             }
-            try { keyStore.save(selectedAddress, key); } catch (Exception ignored) {}
             status("配对及认证成功");
             refresh();
             readState();
@@ -425,12 +453,19 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
         client.readDisplayCap().whenComplete((enabled, error) -> runOnUiThread(() -> {
             busy = false;
             if (error != null) {
+                autoToggle = false;
                 lastState = null;
                 status("未收到回执，请确认车辆支持此功能后重试");
             } else {
                 lastState = enabled;
                 DisplayFixPrefs.saveState(this, enabled);
                 status(enabled ? "修复已开启 · 无显示上限" : "修复已关闭 · 最高 25 km/h");
+                if (autoToggle) {
+                    autoToggle = false;
+                    refresh();
+                    applyToggle(!enabled);
+                    return;
+                }
             }
             refresh();
         }));
@@ -472,15 +507,10 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
             identity = id;
             deviceView.setText("MzMix 2024 · SN ****" +
                     id.serial.substring(id.serial.length() - 4));
-            byte[] key = selectedAddress == null ? null : keyStore.load(selectedAddress);
-            if (id.savedKey && key != null) {
-                busy = true; refresh();
-                status("正在用本机保存的密钥认证…");
-                client.login(id, key).whenComplete((v, error) -> runOnUiThread(() -> {
-                    busy = false;
-                    if (error != null) status("自动认证失败，请点“配对认证”");
-                    refresh();
-                }));
+            if (autoToggle) {
+                status("磁贴切换：正在配对，请按车辆按键确认…");
+                refresh();
+                doPair();
             } else {
                 status("请点击“配对认证”完成连接");
                 refresh();
@@ -490,9 +520,6 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
 
     @Override public void onAuthenticated() {
         runOnUiThread(() -> {
-            if (selectedAddress != null && selectedName != null) {
-                DisplayFixPrefs.saveDevice(this, selectedAddress, selectedName);
-            }
             status("认证成功，已就绪");
             busy = false;
             refresh();
@@ -504,6 +531,7 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
         runOnUiThread(() -> {
             identity = null;
             busy = false;
+            autoToggle = false;
             deviceView.setText("未连接车辆");
             status(reason);
             refresh();

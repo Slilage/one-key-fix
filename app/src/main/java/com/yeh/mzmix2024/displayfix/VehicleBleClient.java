@@ -89,7 +89,6 @@ final class VehicleBleClient {
     private byte[] authParameter;
     private byte[] serialBytes;
     private String serial;
-    private boolean savedKey;
     private volatile boolean busy;
 
     VehicleBleClient(Context context, Listener listener) {
@@ -199,9 +198,6 @@ final class VehicleBleClient {
     }
 
 
-    boolean hasSavedKey() {
-        return savedKey;
-    }
 
     String maskedSerial() {
         if (serial == null || serial.length() < 4) {
@@ -256,7 +252,9 @@ final class VehicleBleClient {
             completeExceptionally(request, exception);
         }
         return request.future.thenApply(frame -> {
-            savedKey = frame[6] != 0;
+            // frame[6] only says the vehicle holds a BLE password from an
+            // earlier pairing; it is never reused here, every connection
+            // pairs fresh.
             authParameter = Arrays.copyOfRange(frame, 7, 23);
             serialBytes = Arrays.copyOfRange(frame, 23, 37);
             serial = new String(serialBytes, StandardCharsets.US_ASCII)
@@ -266,32 +264,12 @@ final class VehicleBleClient {
             if (!serial.matches("[A-Z0-9]{14}")) {
                 throw new IllegalStateException("车辆未返回有效的 14 字节序列号");
             }
-            Identity identity = new Identity(savedKey, authParameter.clone(), serialBytes.clone(), serial);
+            Identity identity = new Identity(authParameter.clone(), serialBytes.clone(), serial);
             listener.onIdentity(identity);
             return identity;
         });
     }
 
-    CompletableFuture<Void> login(byte[] key16) {
-        return precomm().thenCompose(identity -> {
-            return login(identity, key16);
-        });
-    }
-
-    CompletableFuture<Void> login(Identity identity, byte[] key16) {
-        if (!identity.savedKey) {
-            return failedVoid("车辆没有已保存的 BLE 密码，请先临时配对");
-        }
-        listener.onStatus("正在使用本机保存的密钥认证…");
-        try {
-            encryption.establish(key16, identity.authParameter);
-            counter = 2;
-            highestReceived = -1;
-        } catch (Exception exception) {
-            return failedVoid(exception.getMessage());
-        }
-        return authenticate(identity.serialBytes);
-    }
 
     CompletableFuture<byte[]> pair() {
         return precomm().thenCompose(this::pair);
@@ -871,13 +849,11 @@ final class VehicleBleClient {
     }
 
     static final class Identity {
-        final boolean savedKey;
         final byte[] authParameter;
         final byte[] serialBytes;
         final String serial;
 
-        Identity(boolean savedKey, byte[] authParameter, byte[] serialBytes, String serial) {
-            this.savedKey = savedKey;
+        Identity(byte[] authParameter, byte[] serialBytes, String serial) {
             this.authParameter = authParameter;
             this.serialBytes = serialBytes;
             this.serial = serial;
