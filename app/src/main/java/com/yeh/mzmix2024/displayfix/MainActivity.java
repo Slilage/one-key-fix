@@ -40,7 +40,7 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
     private final Map<String, Hit> hits = new LinkedHashMap<>();
     private BluetoothAdapter adapter;
     private VehicleBleClient client;
-    private boolean autoToggle;
+    private boolean syncRequested;
     private VehicleBleClient.Identity identity;
     private String selectedAddress;
     private String selectedName;
@@ -53,6 +53,7 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
     private ToggleView toggleSwitch;
     private TextView stateCapsule;
     private TextView heroState;
+    private TextView heroSub;
     private boolean suppressSwitch;
     private LinearLayout scanButton;
     private LinearLayout pairButton;
@@ -75,32 +76,53 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
             lastState = DisplayFixPrefs.enabled(this);
             renderState();
         }
-        handleAutoToggle(getIntent());
+        handleSyncIntent(getIntent());
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        handleAutoToggle(intent);
+        handleSyncIntent(intent);
     }
 
-    // QS tile entry: run the whole flow automatically (scan, fresh pairing,
-    // read, toggle, readback) instead of leaving the user on the home screen.
-    private void handleAutoToggle(Intent intent) {
-        if (intent == null || !intent.getBooleanExtra("auto_toggle", false)) return;
+    // QS tile entry: the tile already flipped and persisted the desired
+    // state before opening the app. Here we only sync that target to the
+    // vehicle; we never read the actual state and invert it.
+    private void handleSyncIntent(Intent intent) {
+        if (intent == null || (!intent.getBooleanExtra("sync_desired", false)
+                && !intent.getBooleanExtra("auto_toggle", false))) return;
+        intent.removeExtra("sync_desired");
         intent.removeExtra("auto_toggle");
-        if (client.isAuthenticated() && lastState != null && !busy) {
-            applyToggle(!lastState);
+        syncRequested = true;
+        renderState();
+        attemptSync();
+    }
+
+    // Sync the latest desired state. Taps that arrive while busy or scanning
+    // only update desired/pending in prefs; the running flow re-checks the
+    // latest desired when it finishes, so no tap is dropped.
+    private void attemptSync() {
+        if (busy || scanning) {
+            status("已记录开关状态，当前操作结束后继续同步");
+            renderState();
             return;
         }
-        autoToggle = true;
-        if (identity != null && !client.isAuthenticated() && !busy) {
-            status("磁贴切换：正在配对，请按车辆按键确认…");
+        if (client.isAuthenticated()) {
+            // Write the target and read it back even if the last known state
+            // already matches, so the tile ends on a freshly detected state.
+            if (DisplayFixPrefs.desiredKnown(this)) {
+                applyToggle(DisplayFixPrefs.desired(this));
+            } else {
+                readState();
+            }
+            return;
+        }
+        if (identity != null) {
+            status("正在配对，请按车辆按键确认…");
             doPair();
             return;
         }
-        if (busy || scanning) return;
-        status("磁贴切换：正在扫描车辆…");
+        status("正在扫描车辆…");
         startScan();
     }
 
@@ -218,7 +240,7 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
         hero.addView(heroTop);
         heroState = text("状态未知", 27, Color.WHITE, true);
         heroState.setPadding(0, dp(8), 0, dp(4)); hero.addView(heroState);
-        TextView heroSub = text("连接车辆后自动读取当前状态", 14, Color.argb(190,255,255,255), false);
+        heroSub = text("连接车辆后自动读取当前状态", 14, Color.argb(190,255,255,255), false);
         hero.addView(heroSub);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
@@ -232,10 +254,12 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
         toggleSwitch = new ToggleView();
         toggleSwitch.setLayoutParams(new LinearLayout.LayoutParams(dp(72), dp(44)));
         toggleSwitch.listener = checked -> {
-            if (!client.isAuthenticated() || busy) { renderState(); return; }
-            if (lastState == null) { renderState(); readState(); return; }
-            if (checked == lastState) return;
-            applyToggle(checked);
+            // The switch works disconnected too: record the target first,
+            // then scan/pair/write to sync it.
+            DisplayFixPrefs.setDesired(this, checked);
+            syncRequested = true;
+            renderState();
+            attemptSync();
         };
         row.addView(toggleSwitch);
         hero.addView(row);
@@ -271,7 +295,7 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
         actions.addView(disconnectButton);
         root.addView(actions);
 
-        TextView tileHint = text("下拉控制栏添加「一键25km/h」磁贴，点按自动扫描配对并切换", 13, Color.rgb(140,140,150), false);
+        TextView tileHint = text("下拉控制栏添加「一键25km/h」磁贴，点按即开关并自动同步到车辆", 13, Color.rgb(140,140,150), false);
         tileHint.setGravity(Gravity.CENTER); tileHint.setPadding(dp(12), dp(4), dp(12), dp(10));
         root.addView(tileHint);
         TextView note = text("每次连接都需在此 App 内重新配对（按车辆按键确认），不保存密钥；配对会更新车辆连接密钥，另一 App 若无法认证，在那边重新配对即可", 12, Color.rgb(168,168,176), false);
@@ -286,11 +310,19 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
 
     private void renderState() {
         if (toggleSwitch == null) return;
-        toggleSwitch.setChecked(lastState != null && lastState);
-        if (heroState != null) heroState.setText(lastState == null ? "状态未知"
-                : lastState ? "已开启 · 无上限" : "已关闭 · 25 km/h");
-        if (stateCapsule != null) stateCapsule.setText(lastState == null ? "  待读取  "
-                : lastState ? "  ● 已开启  " : "  ○ 已关闭  ");
+        boolean desiredKnown = DisplayFixPrefs.desiredKnown(this);
+        boolean desired = DisplayFixPrefs.desired(this);
+        boolean pending = DisplayFixPrefs.pending(this);
+        toggleSwitch.setChecked(desiredKnown && desired);
+        if (heroState != null) heroState.setText(!desiredKnown ? "状态未知"
+                : desired ? "已开启 · 无上限" : "已关闭 · 25 km/h");
+        if (heroSub != null) heroSub.setText(!desiredKnown
+                ? "连接车辆后自动读取当前状态"
+                : pending ? "开关状态已记录，等待同步到车辆"
+                : "已与车辆回读状态一致");
+        if (stateCapsule != null) stateCapsule.setText(!desiredKnown ? "  待读取  "
+                : pending ? (desired ? "  待同步 · 开  " : "  待同步 · 关  ")
+                : desired ? "  ● 已开启  " : "  ○ 已关闭  ");
     }
 
     private void refresh() {
@@ -300,7 +332,7 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
         scanButton.setAlpha(scanButton.isEnabled() ? 1f : 0.35f);
         pairButton.setEnabled(connected && !auth && !busy && identity != null);
         pairButton.setAlpha(pairButton.isEnabled() ? 1f : 0.35f);
-        if (toggleSwitch != null) toggleSwitch.setEnabled(auth && !busy);
+        if (toggleSwitch != null) toggleSwitch.setEnabled(true);
         disconnectButton.setEnabled(connected && !busy);
         disconnectButton.setAlpha(disconnectButton.isEnabled() ? 1f : 0.35f);
         renderState();
@@ -391,13 +423,16 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
         catch (Exception ignored) {}
         refresh();
         if (hits.isEmpty()) {
-            autoToggle = false;
-            status("未发现 Mzmix2024，请靠近车辆后重试");
+            syncRequested = false;
+            status(DisplayFixPrefs.pending(this)
+                    ? "未发现 Mzmix2024，开关状态已保留，待同步"
+                    : "未发现 Mzmix2024，请靠近车辆后重试");
+            renderState();
             return;
         }
         List<Hit> list = new ArrayList<>(hits.values());
         list.sort(Comparator.comparingInt((Hit h) -> h.rssi).reversed());
-        if (list.size() == 1 || autoToggle) { connect(list.get(0)); return; }
+        if (list.size() == 1 || syncRequested) { connect(list.get(0)); return; }
         String[] labels = new String[list.size()];
         for (int i = 0; i < list.size(); i++) {
             labels[i] = "MzMix 2024\n" + list.get(i).name + "  " + list.get(i).rssi + " dBm";
@@ -436,8 +471,9 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
         client.pair(identity).whenComplete((key, error) -> runOnUiThread(() -> {
             busy = false;
             if (error != null) {
-                autoToggle = false;
-                status("配对失败：" + safe(error));
+                syncRequested = false;
+                status("配对失败，开关状态已保留，待同步：" + safe(error));
+                renderState();
                 refresh(); return;
             }
             status("配对及认证成功");
@@ -453,20 +489,28 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
         client.readDisplayCap().whenComplete((enabled, error) -> runOnUiThread(() -> {
             busy = false;
             if (error != null) {
-                autoToggle = false;
-                lastState = null;
-                status("未收到回执，请确认车辆支持此功能后重试");
-            } else {
-                lastState = enabled;
-                DisplayFixPrefs.saveState(this, enabled);
-                status(enabled ? "修复已开启 · 无显示上限" : "修复已关闭 · 最高 25 km/h");
-                if (autoToggle) {
-                    autoToggle = false;
-                    refresh();
-                    applyToggle(!enabled);
-                    return;
-                }
+                // No actual state detected: keep desired/pending as-is.
+                syncRequested = false;
+                status(DisplayFixPrefs.pending(this)
+                        ? "未检测到车辆状态，开关状态已保留，待同步"
+                        : "未收到回执，请确认车辆支持此功能后重试");
+                refresh();
+                return;
             }
+            lastState = enabled;
+            // Pushes the detected state to the tile. Without a pending
+            // command this also overwrites desired, so a manual connection
+            // showing on makes the tile on, and off makes it off.
+            DisplayFixPrefs.saveState(this, enabled);
+            if (DisplayFixPrefs.pending(this)) {
+                // Pending target differs from actual: write it, then the
+                // readback in applyToggle confirms and clears pending.
+                refresh();
+                applyToggle(DisplayFixPrefs.desired(this));
+                return;
+            }
+            syncRequested = false;
+            status(enabled ? "修复已开启 · 无显示上限" : "修复已关闭 · 最高 25 km/h");
             refresh();
         }));
     }
@@ -477,14 +521,39 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
         client.setDisplayCap(target).whenComplete((actual, error) -> runOnUiThread(() -> {
             busy = false;
             if (error != null) {
-                lastState = null;
-                status("未确认写入结果，请重新读取");
-            } else {
-                lastState = actual;
-                DisplayFixPrefs.saveState(this, actual);
-                status(actual ? "修复已开启 · 无显示上限（已回读确认）"
-                        : "修复已关闭 · 最高 25 km/h（已回读确认）");
+                boolean latest = DisplayFixPrefs.desired(this);
+                if (DisplayFixPrefs.pending(this) && latest != target
+                        && lastState != null && latest != lastState
+                        && client.isAuthenticated()) {
+                    // Tapped again mid-write: sync the newest target.
+                    refresh();
+                    applyToggle(latest);
+                    return;
+                }
+                syncRequested = false;
+                if (lastState != null) {
+                    // Actual state is known, so the tile falls back to it
+                    // instead of showing a target that never landed.
+                    DisplayFixPrefs.failSyncToActual(this, lastState);
+                    status("同步失败，车辆当前实际" + (lastState ? "已开启" : "已关闭")
+                            + "，可再点磁贴重试");
+                } else {
+                    status("同步失败，开关状态已保留，待同步");
+                }
+                refresh();
+                return;
             }
+            lastState = actual;
+            DisplayFixPrefs.saveState(this, actual);
+            if (DisplayFixPrefs.pending(this) && client.isAuthenticated()) {
+                // Desired changed while writing: keep syncing the latest.
+                refresh();
+                applyToggle(DisplayFixPrefs.desired(this));
+                return;
+            }
+            syncRequested = false;
+            status(actual ? "修复已开启 · 无显示上限（已回读确认）"
+                    : "修复已关闭 · 最高 25 km/h（已回读确认）");
             refresh();
         }));
     }
@@ -507,8 +576,8 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
             identity = id;
             deviceView.setText("MzMix 2024 · SN ****" +
                     id.serial.substring(id.serial.length() - 4));
-            if (autoToggle) {
-                status("磁贴切换：正在配对，请按车辆按键确认…");
+            if (syncRequested) {
+                status("正在配对，请按车辆按键确认…");
                 refresh();
                 doPair();
             } else {
@@ -531,7 +600,8 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
         runOnUiThread(() -> {
             identity = null;
             busy = false;
-            autoToggle = false;
+            syncRequested = false;
+            renderState();
             deviceView.setText("未连接车辆");
             status(reason);
             refresh();
