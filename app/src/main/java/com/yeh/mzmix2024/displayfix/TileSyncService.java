@@ -33,10 +33,6 @@ import android.os.Looper;
 // the tile switch to sync, which the user confirmed on device.
 public final class TileSyncService extends Service implements VehicleSession.Observer {
     private static final String CHANNEL_ID = "tile_sync";
-    // Separate channel for HyperOS focus/island presentation: a channel
-    // created at IMPORTANCE_LOW cannot be raised later, and focus
-    // notifications need a default-importance channel to surface.
-    private static final String FOCUS_CHANNEL_ID = "tile_sync_focus";
     private static final int NOTIFICATION_ID = 25;
     // Keep the final notification briefly so the result is seen,
     // then remove it; the tile subtitle keeps the final state.
@@ -131,14 +127,11 @@ public final class TileSyncService extends Service implements VehicleSession.Obs
 
     private Notification buildNotification(String text) {
         NotificationManager nm = getSystemService(NotificationManager.class);
-        boolean focus = XiaomiIsland.focusProtocolVersion(this) >= 2;
-        String channelId = focus ? FOCUS_CHANNEL_ID : CHANNEL_ID;
         if (Build.VERSION.SDK_INT >= 26 && nm != null
-                && nm.getNotificationChannel(channelId) == null) {
+                && nm.getNotificationChannel(CHANNEL_ID) == null) {
             NotificationChannel channel = new NotificationChannel(
-                    channelId, "磁贴同步", focus
-                            ? NotificationManager.IMPORTANCE_DEFAULT
-                            : NotificationManager.IMPORTANCE_LOW);
+                    CHANNEL_ID, "磁贴同步",
+                    NotificationManager.IMPORTANCE_LOW);
             channel.setShowBadge(false);
             channel.setSound(null, null);
             channel.enableVibration(false);
@@ -151,9 +144,9 @@ public final class TileSyncService extends Service implements VehicleSession.Obs
         PendingIntent pending = PendingIntent.getActivity(this, 0, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
-                ? new Notification.Builder(this, channelId)
+                ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
-        Notification notification = builder
+        return builder
                 .setSmallIcon(Icon.createWithResource(this, R.drawable.ic_tile))
                 .setContentTitle("一键25km/h")
                 .setContentText(text)
@@ -161,9 +154,6 @@ public final class TileSyncService extends Service implements VehicleSession.Obs
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .build();
-        // Super Island / focus extras; ignored on non-Xiaomi systems.
-        XiaomiIsland.attach(this, notification, text);
-        return notification;
     }
 
     private void updateNotification() {

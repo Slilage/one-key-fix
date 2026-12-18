@@ -9,7 +9,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 OUT="$ROOT/build"
 rm -rf "$OUT"; mkdir -p "$OUT/classes" "$OUT/dex"
 "$BT/aapt2" compile --dir "$ROOT/app/src/main/res" -o "$OUT/res.zip"
-"$BT/aapt2" link -o "$OUT/unsigned.apk" -I "$AJAR" --manifest "$ROOT/app/src/main/AndroidManifest.xml" --java "$OUT/gen" "$OUT/res.zip" --min-sdk-version 26 --target-sdk-version 34 --version-code 21 --version-name v1.0.2
+"$BT/aapt2" link -o "$OUT/unsigned.apk" -I "$AJAR" --manifest "$ROOT/app/src/main/AndroidManifest.xml" --java "$OUT/gen" "$OUT/res.zip" --min-sdk-version 26 --target-sdk-version 34 --version-code 22 --version-name v1.0.2
 find "$ROOT/app/src/main/java" "$OUT/gen" -name "*.java" > "$OUT/sources.txt"
 javac -encoding UTF-8 -source 8 -target 8 -classpath "$AJAR" -d "$OUT/classes" @"$OUT/sources.txt"
 "$BT/d8" --lib "$AJAR" --min-api 26 --output "$OUT/dex" $(find "$OUT/classes" -name "*.class")

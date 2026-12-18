@@ -39,7 +39,6 @@ public final class MainActivity extends Activity implements VehicleSession.Obser
     private LinearLayout scanButton;
     private LinearLayout pairButton;
     private LinearLayout disconnectButton;
-    private TextView focusHint;
     // Strong reference required: SharedPreferences holds listeners weakly.
     // Any prefs write (tile tap in the QS panel, vehicle readback, sync
     // phase) re-renders the switch immediately, even while this activity
@@ -275,19 +274,6 @@ public final class MainActivity extends Activity implements VehicleSession.Obser
         dev.addView(statusView);
         root.addView(dev);
 
-        // HyperOS focus-notification guidance, shown only when the
-        // system supports it and the per-app switch is off.
-        focusHint = text("在系统设置里给本 App 开启焦点通知并允许通知", 14,
-                Color.rgb(255, 149, 0), false);
-        focusHint.setPadding(dp(4), 0, dp(4), dp(16));
-        focusHint.setVisibility(View.GONE);
-        root.addView(focusHint);
-        new Thread(() -> {
-            boolean show = XiaomiIsland.focusProtocolVersion(this) >= 2
-                    && !XiaomiIsland.hasFocusPermission(this);
-            runOnUiThread(() -> focusHint.setVisibility(
-                    show ? View.VISIBLE : View.GONE));
-        }).start();
 
         // Actions card (iOS settings style rows)
         LinearLayout actions = card(Color.WHITE);
