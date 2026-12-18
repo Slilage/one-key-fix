@@ -4,11 +4,6 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothDevice;
-import android.bluetooth.BluetoothManager;
-import android.bluetooth.le.ScanCallback;
-import android.bluetooth.le.ScanResult;
-import android.bluetooth.le.ScanSettings;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -20,33 +15,19 @@ import android.view.View;
 import android.animation.ValueAnimator;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.Gravity;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
-public final class MainActivity extends Activity implements VehicleBleClient.Listener {
+public final class MainActivity extends Activity implements VehicleSession.Observer {
     private static final int REQ_PERM = 1;
     private static final int REQ_BT = 2;
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Map<String, Hit> hits = new LinkedHashMap<>();
-    private BluetoothAdapter adapter;
-    private VehicleBleClient client;
-    private boolean syncRequested;
-    private VehicleBleClient.Identity identity;
-    private String selectedAddress;
-    private String selectedName;
-    private boolean scanning;
-    private boolean busy;
-    private Boolean lastState;
+    private static final int REQ_NOTIF = 3;
+    private VehicleSession session;
+    private boolean selectionShowing;
 
     private TextView statusView;
     private TextView deviceView;
@@ -54,76 +35,64 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
     private TextView stateCapsule;
     private TextView heroState;
     private TextView heroSub;
-    private boolean suppressSwitch;
     private LinearLayout scanButton;
     private LinearLayout pairButton;
     private LinearLayout disconnectButton;
-
-    private static final class Hit {
-        final BluetoothDevice device; final String name; int rssi;
-        Hit(BluetoothDevice d, String n, int r) { device = d; name = n; rssi = r; }
-    }
+    private TextView focusHint;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        BluetoothManager bm = getSystemService(BluetoothManager.class);
-        adapter = bm == null ? null : bm.getAdapter();
         DisplayFixPrefs.clearLegacyKeys(this);
-        client = new VehicleBleClient(this, this);
+        // Shared with the tile foreground service: opening the app during
+        // a tile sync shows the live connection instead of rescanning.
+        session = VehicleSession.get(this);
         buildUi();
+        // The tile sync service needs the notification permission to stay
+        // alive on HyperOS; ask once when the app opens.
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(
+                Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{
+                    Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+        }
+        session.addObserver(this);
         refresh();
-        if (DisplayFixPrefs.known(this)) {
-            lastState = DisplayFixPrefs.enabled(this);
-            renderState();
+        // Degraded tile taps (system refused the foreground service, no
+        // vehicle found, Bluetooth was off) leave a pending desired
+        // state; opening the app syncs it now.
+        if (DisplayFixPrefs.pending(this) && !session.isSyncing()
+                && session.hasBluetoothPermissions() && session.bluetoothEnabled()) {
+            session.syncDesired(null);
         }
-        handleSyncIntent(getIntent());
     }
 
-    @Override protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
-        handleSyncIntent(intent);
+    @Override public void onSessionChanged() {
+        runOnUiThread(() -> {
+            statusView.setText(session.status());
+            deviceView.setText(session.deviceLabel());
+            refresh();
+            maybeShowSelection();
+        });
     }
 
-    // QS tile entry: the tile already flipped and persisted the desired
-    // state before opening the app. Here we only sync that target to the
-    // vehicle; we never read the actual state and invert it.
-    private void handleSyncIntent(Intent intent) {
-        if (intent == null || (!intent.getBooleanExtra("sync_desired", false)
-                && !intent.getBooleanExtra("auto_toggle", false))) return;
-        intent.removeExtra("sync_desired");
-        intent.removeExtra("auto_toggle");
-        syncRequested = true;
-        renderState();
-        attemptSync();
-    }
-
-    // Sync the latest desired state. Taps that arrive while busy or scanning
-    // only update desired/pending in prefs; the running flow re-checks the
-    // latest desired when it finishes, so no tap is dropped.
-    private void attemptSync() {
-        if (busy || scanning) {
-            status("已记录开关状态，当前操作结束后继续同步");
-            renderState();
-            return;
+    private void maybeShowSelection() {
+        if (!session.selectionPending() || selectionShowing || isFinishing()) return;
+        List<VehicleSession.Hit> list = session.hits();
+        if (list.isEmpty()) return;
+        selectionShowing = true;
+        String[] labels = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) {
+            labels[i] = "MzMix 2024\n" + list.get(i).name + "  " + list.get(i).rssi + " dBm";
         }
-        if (client.isAuthenticated()) {
-            // Write the target and read it back even if the last known state
-            // already matches, so the tile ends on a freshly detected state.
-            if (DisplayFixPrefs.desiredKnown(this)) {
-                applyToggle(DisplayFixPrefs.desired(this));
-            } else {
-                readState();
-            }
-            return;
-        }
-        if (identity != null) {
-            status("正在配对，请按车辆按键确认…");
-            doPair();
-            return;
-        }
-        status("正在扫描车辆…");
-        startScan();
+        new AlertDialog.Builder(this)
+                .setTitle("选择 Mzmix2024")
+                .setItems(labels, (d, which) -> {
+                    selectionShowing = false;
+                    session.connectHit(list.get(which));
+                })
+                .setNegativeButton("取消", (d, w) -> selectionShowing = false)
+                .setOnDismissListener(d -> selectionShowing = false)
+                .show();
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
@@ -255,11 +224,9 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
         toggleSwitch.setLayoutParams(new LinearLayout.LayoutParams(dp(72), dp(44)));
         toggleSwitch.listener = checked -> {
             // The switch works disconnected too: record the target first,
-            // then scan/pair/write to sync it.
-            DisplayFixPrefs.setDesired(this, checked);
-            syncRequested = true;
+            // then scan/pair/write to sync it through the shared session.
+            session.toggleFromApp(checked);
             renderState();
-            attemptSync();
         };
         row.addView(toggleSwitch);
         hero.addView(row);
@@ -281,24 +248,37 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
         dev.addView(statusView);
         root.addView(dev);
 
+        // HyperOS focus-notification guidance, shown only when the
+        // system supports it and the per-app switch is off.
+        focusHint = text("在系统设置里给本 App 开启焦点通知并允许通知", 14,
+                Color.rgb(255, 149, 0), false);
+        focusHint.setPadding(dp(4), 0, dp(4), dp(16));
+        focusHint.setVisibility(View.GONE);
+        root.addView(focusHint);
+        new Thread(() -> {
+            boolean show = XiaomiIsland.focusProtocolVersion(this) >= 2
+                    && !XiaomiIsland.hasFocusPermission(this);
+            runOnUiThread(() -> focusHint.setVisibility(
+                    show ? View.VISIBLE : View.GONE));
+        }).start();
+
         // Actions card (iOS settings style rows)
         LinearLayout actions = card(Color.WHITE);
         actions.setPadding(dp(18), dp(8), dp(18), dp(8));
         scanButton = button("扫描 Mzmix2024", "扫", Color.rgb(10,132,255), Color.rgb(28,28,30));
-        scanButton.setOnClickListener(v -> startScan());
+        scanButton.setOnClickListener(v -> onScanClicked());
         actions.addView(scanButton); actions.addView(divider());
         pairButton = button("配对认证", "配", Color.rgb(52,199,123), Color.rgb(28,28,30));
         pairButton.setOnClickListener(v -> confirmPair());
         actions.addView(pairButton); actions.addView(divider());
         disconnectButton = button("断开连接", "断", Color.rgb(255,59,48), Color.rgb(255,59,48));
-        disconnectButton.setOnClickListener(v -> client.disconnect());
-        actions.addView(disconnectButton);
-        root.addView(actions);
+        disconnectButton.setOnClickListener(v -> session.disconnectManual());
+        actions.addView(disconnectButton);         root.addView(actions);
 
-        TextView tileHint = text("下拉控制栏添加「一键25km/h」磁贴，点按即开关并自动同步到车辆", 13, Color.rgb(140,140,150), false);
+        TextView tileHint = text("下拉控制栏添加「一键25km/h」磁贴，点按即开关，不跳转 App，后台自动同步到车辆", 13, Color.rgb(140,140,150), false);
         tileHint.setGravity(Gravity.CENTER); tileHint.setPadding(dp(12), dp(4), dp(12), dp(10));
         root.addView(tileHint);
-        TextView note = text("每次连接都需在此 App 内重新配对（按车辆按键确认），不保存密钥；配对会更新车辆连接密钥，另一 App 若无法认证，在那边重新配对即可", 12, Color.rgb(168,168,176), false);
+        TextView note = text("每次连接都需重新配对（按车辆按键确认），不保存密钥；配对会更新车辆连接密钥，另一 App 若无法认证，在那边重新配对即可", 12, Color.rgb(168,168,176), false);
         note.setGravity(Gravity.CENTER); note.setPadding(dp(16), 0, dp(16), 0);
         root.addView(note);
 
@@ -326,11 +306,13 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
     }
 
     private void refresh() {
-        boolean auth = client != null && client.isAuthenticated();
-        boolean connected = identity != null || auth;
-        scanButton.setEnabled(!scanning && !busy && !connected);
+        if (session == null || scanButton == null) return;
+        boolean auth = session.isAuthenticated();
+        boolean connected = session.isConnected();
+        boolean busy = session.isBusy();
+        scanButton.setEnabled(!session.isScanning() && !busy && !connected);
         scanButton.setAlpha(scanButton.isEnabled() ? 1f : 0.35f);
-        pairButton.setEnabled(connected && !auth && !busy && identity != null);
+        pairButton.setEnabled(connected && !auth && !busy && session.hasIdentity());
         pairButton.setAlpha(pairButton.isEnabled() ? 1f : 0.35f);
         if (toggleSwitch != null) toggleSwitch.setEnabled(true);
         disconnectButton.setEnabled(connected && !busy);
@@ -356,265 +338,46 @@ public final class MainActivity extends Activity implements VehicleBleClient.Lis
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] grants) {
         super.onRequestPermissionsResult(code, perms, grants);
         if (code == REQ_PERM) {
-            if (hasPermissions()) startScan();
-            else status("蓝牙权限未授予，无法扫描车辆");
+            if (hasPermissions()) {
+                if (DisplayFixPrefs.pending(this)) session.syncDesired(null);
+                else session.manualScan();
+            } else status("蓝牙权限未授予，无法扫描车辆");
         }
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
-        if (code == REQ_BT && adapter != null && adapter.isEnabled()) startScan();
+        if (code == REQ_BT && session.bluetoothEnabled()) {
+            if (DisplayFixPrefs.pending(this)) session.syncDesired(null);
+            else session.manualScan();
+        }
     }
 
-    private void startScan() {
-        if (adapter == null) { status("此设备没有可用蓝牙"); return; }
+    private void onScanClicked() {
         if (!hasPermissions()) { requestPermissions(requiredPermissions(), REQ_PERM); return; }
-        if (!adapter.isEnabled()) {
+        if (!session.bluetoothEnabled()) {
             status("请开启蓝牙后重试");
             try { startActivityForResult(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQ_BT); }
             catch (Exception ignored) {}
             return;
         }
-        if (scanning) return;
-        hits.clear();
-        scanning = true;
-        refresh();
-        status("扫描中，请让车辆仪表保持通电…");
-        try {
-            adapter.getBluetoothLeScanner().startScan(null,
-                    new ScanSettings.Builder()
-                            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
-                    scanCallback);
-        } catch (SecurityException e) {
-            scanning = false; refresh(); status("蓝牙扫描权限被系统拒绝"); return;
-        }
-        handler.postDelayed(this::finishScan, 8000);
-    }
-
-    private final ScanCallback scanCallback = new ScanCallback() {
-        @Override public void onScanResult(int type, ScanResult result) {
-            String name = result.getScanRecord() == null ? null
-                    : result.getScanRecord().getDeviceName();
-            if (name == null) {
-                try { name = result.getDevice().getName(); } catch (SecurityException ignored) {}
-            }
-            if (name == null) return;
-            name = name.trim();
-            // Only Mzmix2024: advertised serial prefix 0WDA, exclude navigation endpoint.
-            if (name.startsWith("NBNavi")) return;
-            if (!name.matches("^0WDA[A-Z0-9]{10}$")) return;
-            String addr = result.getDevice().getAddress();
-            Hit old = hits.get(addr);
-            if (old == null) hits.put(addr, new Hit(result.getDevice(), name, result.getRssi()));
-            else old.rssi = Math.max(old.rssi, result.getRssi());
-        }
-        @Override public void onScanFailed(int errorCode) {
-            runOnUiThread(() -> {
-                scanning = false; refresh();
-                status("BLE 扫描失败，错误码：" + errorCode);
-            });
-        }
-    };
-
-    private void finishScan() {
-        if (!scanning) return;
-        scanning = false;
-        try { adapter.getBluetoothLeScanner().stopScan(scanCallback); }
-        catch (Exception ignored) {}
-        refresh();
-        if (hits.isEmpty()) {
-            syncRequested = false;
-            status(DisplayFixPrefs.pending(this)
-                    ? "未发现 Mzmix2024，开关状态已保留，待同步"
-                    : "未发现 Mzmix2024，请靠近车辆后重试");
-            renderState();
-            return;
-        }
-        List<Hit> list = new ArrayList<>(hits.values());
-        list.sort(Comparator.comparingInt((Hit h) -> h.rssi).reversed());
-        if (list.size() == 1 || syncRequested) { connect(list.get(0)); return; }
-        String[] labels = new String[list.size()];
-        for (int i = 0; i < list.size(); i++) {
-            labels[i] = "MzMix 2024\n" + list.get(i).name + "  " + list.get(i).rssi + " dBm";
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("选择 Mzmix2024")
-                .setItems(labels, (d, which) -> connect(list.get(which)))
-                .setNegativeButton("取消", null)
-                .show();
-    }
-
-    private void connect(Hit hit) {
-        identity = null;
-        lastState = null;
-        selectedAddress = hit.device.getAddress();
-        selectedName = hit.name;
-        deviceView.setText("MzMix 2024");
-        status("正在连接…");
-        refresh();
-        client.connect(hit.device, hit.name);
+        session.manualScan();
     }
 
     private void confirmPair() {
-        if (identity == null) return;
+        if (!session.hasIdentity()) return;
         new AlertDialog.Builder(this)
                 .setTitle("确认配对认证")
                 .setMessage("配对会更新车辆连接密钥 请在 60 秒内按下车辆按键确认")
-                .setPositiveButton("开始配对", (d, w) -> doPair())
+                .setPositiveButton("开始配对", (d, w) -> session.pairManual())
                 .setNegativeButton("取消", null)
                 .show();
     }
 
-    private void doPair() {
-        busy = true; refresh();
-        status("正在配对，请按车辆按键确认…");
-        client.pair(identity).whenComplete((key, error) -> runOnUiThread(() -> {
-            busy = false;
-            if (error != null) {
-                syncRequested = false;
-                status("配对失败，开关状态已保留，待同步：" + safe(error));
-                renderState();
-                refresh(); return;
-            }
-            status("配对及认证成功");
-            refresh();
-            readState();
-        }));
-    }
-
-    private void readState() {
-        if (!client.isAuthenticated() || busy) return;
-        busy = true; refresh();
-        status("正在读取修复状态…");
-        client.readDisplayCap().whenComplete((enabled, error) -> runOnUiThread(() -> {
-            busy = false;
-            if (error != null) {
-                // No actual state detected: keep desired/pending as-is.
-                syncRequested = false;
-                status(DisplayFixPrefs.pending(this)
-                        ? "未检测到车辆状态，开关状态已保留，待同步"
-                        : "未收到回执，请确认车辆支持此功能后重试");
-                refresh();
-                return;
-            }
-            lastState = enabled;
-            // Pushes the detected state to the tile. Without a pending
-            // command this also overwrites desired, so a manual connection
-            // showing on makes the tile on, and off makes it off.
-            DisplayFixPrefs.saveState(this, enabled);
-            if (DisplayFixPrefs.pending(this)) {
-                // Pending target differs from actual: write it, then the
-                // readback in applyToggle confirms and clears pending.
-                refresh();
-                applyToggle(DisplayFixPrefs.desired(this));
-                return;
-            }
-            syncRequested = false;
-            status(enabled ? "修复已开启 · 无显示上限" : "修复已关闭 · 最高 25 km/h");
-            refresh();
-        }));
-    }
-
-    private void applyToggle(boolean target) {
-        busy = true; refresh();
-        status(target ? "正在开启并回读确认…" : "正在关闭并回读确认…");
-        client.setDisplayCap(target).whenComplete((actual, error) -> runOnUiThread(() -> {
-            busy = false;
-            if (error != null) {
-                boolean latest = DisplayFixPrefs.desired(this);
-                if (DisplayFixPrefs.pending(this) && latest != target
-                        && lastState != null && latest != lastState
-                        && client.isAuthenticated()) {
-                    // Tapped again mid-write: sync the newest target.
-                    refresh();
-                    applyToggle(latest);
-                    return;
-                }
-                syncRequested = false;
-                if (lastState != null) {
-                    // Actual state is known, so the tile falls back to it
-                    // instead of showing a target that never landed.
-                    DisplayFixPrefs.failSyncToActual(this, lastState);
-                    status("同步失败，车辆当前实际" + (lastState ? "已开启" : "已关闭")
-                            + "，可再点磁贴重试");
-                } else {
-                    status("同步失败，开关状态已保留，待同步");
-                }
-                refresh();
-                return;
-            }
-            lastState = actual;
-            DisplayFixPrefs.saveState(this, actual);
-            if (DisplayFixPrefs.pending(this) && client.isAuthenticated()) {
-                // Desired changed while writing: keep syncing the latest.
-                refresh();
-                applyToggle(DisplayFixPrefs.desired(this));
-                return;
-            }
-            syncRequested = false;
-            status(actual ? "修复已开启 · 无显示上限（已回读确认）"
-                    : "修复已关闭 · 最高 25 km/h（已回读确认）");
-            refresh();
-        }));
-    }
-
-    private static String safe(Throwable t) {
-        while (t.getCause() != null) t = t.getCause();
-        return t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
-    }
-
-    @Override public void onStatus(String message) { status(message); }
-    @Override public void onLog(String message) { }
-
-    @Override public void onIdentity(VehicleBleClient.Identity id) {
-        runOnUiThread(() -> {
-            if (id.serial == null || !id.serial.startsWith("0WDA")) {
-                status("该车辆不是 Mzmix2024，已拒绝连接");
-                client.disconnect();
-                return;
-            }
-            identity = id;
-            deviceView.setText("MzMix 2024 · SN ****" +
-                    id.serial.substring(id.serial.length() - 4));
-            if (syncRequested) {
-                status("正在配对，请按车辆按键确认…");
-                refresh();
-                doPair();
-            } else {
-                status("请点击“配对认证”完成连接");
-                refresh();
-            }
-        });
-    }
-
-    @Override public void onAuthenticated() {
-        runOnUiThread(() -> {
-            status("认证成功，已就绪");
-            busy = false;
-            refresh();
-            readState();
-        });
-    }
-
-    @Override public void onDisconnected(String reason) {
-        runOnUiThread(() -> {
-            identity = null;
-            busy = false;
-            syncRequested = false;
-            renderState();
-            deviceView.setText("未连接车辆");
-            status(reason);
-            refresh();
-        });
-    }
-
     @Override protected void onDestroy() {
-        handler.removeCallbacksAndMessages(null);
-        if (scanning && adapter != null) {
-            try { adapter.getBluetoothLeScanner().stopScan(scanCallback); }
-            catch (Exception ignored) {}
-        }
-        if (client != null) client.close();
+        // The shared session and its vehicle connection stay alive for
+        // the tile; only this UI observer goes away.
+        if (session != null) session.removeObserver(this);
         super.onDestroy();
     }
 }

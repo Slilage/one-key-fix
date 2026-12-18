@@ -98,6 +98,17 @@ final class DisplayFixPrefs {
                 .putBoolean("desired", actual).putBoolean("pending", false).apply();
         requestTileUpdate(c);
     }
+    // Short sync phase shown as the tile subtitle (scanning, waiting for
+    // the vehicle button, syncing, confirmed state, or a failure the user
+    // can act on) so progress is visible in the QS panel without opening
+    // the app. Every write refreshes the tile.
+    static void setPhase(Context c, String phase) {
+        prefs(c).edit().putString("phase", phase).apply();
+        requestTileUpdate(c);
+    }
+    static String phase(Context c) {
+        return prefs(c).getString("phase", null);
+    }
     static void requestTileUpdate(Context c) {
         try {
             TileService.requestListeningState(c,

@@ -2,16 +2,16 @@
 
 一个小工具，仅适配 Mzmix2024
 
-连接车辆后可读取并切换仪表显示状态，写入后会回读确认，磁贴会同步显示检测到的实际状态。也可添加控制栏磁贴「一键25km/h」方便控制，磁贴是开关，连接与否点按都能开和关，未连接时先记录开关状态，连接后自动同步到车辆
+连接车辆后可读取并切换仪表显示状态，写入后会回读确认，磁贴会同步显示检测到的实际状态。也可添加控制栏磁贴「一键25km/h」方便控制，磁贴是开关，连接与否点按都能开和关，点按不跳转 App，后台自动扫描配对并同步到车辆，进度显示在磁贴副标题里，磁贴开关状态会同步到 App；同步失败时保留开关状态，打开 App 后自动继续同步。小米澎湃 OS 3 已适配超级岛/焦点通知，同步阶段可在岛上显示，需在系统设置里给本 App 开启焦点通知
 
-不保存密钥，每次连接都需重新配对（按车辆按键确认）
+不保存密钥，每次连接都需重新配对（按车辆按键确认）。需要通知权限保持磁贴后台同步服务存活，同步进度显示在磁贴副标题里
 
 ## 双版本
 
 本项目提供 Android 和 iOS 双版本
 
-- `Mzmix-DisplayFix.apk` 为 Android 版
-- `Mzmix-DisplayFix-iOS.ipa` 为 iOS 版，未签名，需自行签名安装，源码在 `ios/` 目录
+- `Mzmix-DisplayFix.apk` 为 Android 版 v1.0.2
+- `Mzmix-DisplayFix-iOS.ipa` 为 iOS 版 v1.0.1，未签名，需自行签名安装，源码在 `ios/` 目录
 
 本项目未经实机测试，使用中出了问题作者不负责，后果由使用者自行承担
 
@@ -44,4 +44,4 @@ cd ios
 ./build-macos.sh
 ```
 
-产物为未签名 `Mzmix-DisplayFix-iOS.ipa`，请自行签名安装。推送 `ios/` 目录变更到 main 时，GitHub Actions 工作流 `Build iOS` 会自动构建并上传 IPA 产物，也可在 Actions 页面手动触发
+产物为未签名 `Mzmix-DisplayFix-iOS.ipa`，请自行签名安装。推送 `ios/` 目录变更到 main 时，GitHub Actions 工作流 `Build iOS` 会自动构建并上传 IPA 产物，也可在 Actions 页面手动触发。推送 Android 源码变更到 main 时，工作流 `Build Android` 会自动构建未签名 APK 产物，也可在 Actions 页面手动触发
