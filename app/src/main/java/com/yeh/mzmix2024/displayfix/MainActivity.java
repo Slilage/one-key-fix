@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -39,6 +40,12 @@ public final class MainActivity extends Activity implements VehicleSession.Obser
     private LinearLayout pairButton;
     private LinearLayout disconnectButton;
     private TextView focusHint;
+    // Strong reference required: SharedPreferences holds listeners weakly.
+    // Any prefs write (tile tap in the QS panel, vehicle readback, sync
+    // phase) re-renders the switch immediately, even while this activity
+    // is in the foreground under the QS panel.
+    private final SharedPreferences.OnSharedPreferenceChangeListener
+            stateListener = (prefs, key) -> runOnUiThread(this::renderState);
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -64,6 +71,24 @@ public final class MainActivity extends Activity implements VehicleSession.Obser
                 && session.hasBluetoothPermissions() && session.bluetoothEnabled()) {
             session.syncDesired(null);
         }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        // Re-read the single source of truth every time the app returns
+        // to the foreground, so a tile tap made while the app was in the
+        // background shows correctly on open.
+        DisplayFixPrefs.registerStateListener(this, stateListener);
+        if (session != null) {
+            statusView.setText(session.status());
+            deviceView.setText(session.deviceLabel());
+        }
+        refresh();
+    }
+
+    @Override protected void onPause() {
+        DisplayFixPrefs.unregisterStateListener(this, stateListener);
+        super.onPause();
     }
 
     @Override public void onSessionChanged() {
@@ -151,7 +176,9 @@ public final class MainActivity extends Activity implements VehicleSession.Obser
         java.util.function.Consumer<Boolean> listener;
         ToggleView() { super(MainActivity.this); setClickable(true);
             setOnClickListener(v -> { if (isEnabled() && listener != null) listener.accept(!checked); }); }
-        void setChecked(boolean c) { checked = c;
+        void setChecked(boolean c) {
+            if (checked == c && (pos == (c ? 1f : 0f))) { invalidate(); return; }
+            checked = c;
             ValueAnimator a = ValueAnimator.ofFloat(pos, c ? 1f : 0f);
             a.setDuration(220); a.addUpdateListener(x -> { pos = (float) x.getAnimatedValue(); invalidate(); });
             a.start(); }

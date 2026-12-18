@@ -115,6 +115,19 @@ final class DisplayFixPrefs {
                 new ComponentName(c, DisplayFixTileService.class));
         } catch (Exception ignored) {}
     }
+    // Same-process change notification: tile, tile sync service and the
+    // activity all write through these prefs, so any write (tile tap,
+    // in-app toggle, vehicle readback) immediately re-renders every UI
+    // that is listening. The listener must be held strongly by its owner
+    // (SharedPreferences keeps only a weak reference).
+    static void registerStateListener(Context c,
+            SharedPreferences.OnSharedPreferenceChangeListener l) {
+        prefs(c).registerOnSharedPreferenceChangeListener(l);
+    }
+    static void unregisterStateListener(Context c,
+            SharedPreferences.OnSharedPreferenceChangeListener l) {
+        prefs(c).unregisterOnSharedPreferenceChangeListener(l);
+    }
     static boolean known(Context c) { return prefs(c).getBoolean("known", false); }
     static boolean enabled(Context c) { return prefs(c).getBoolean("enabled", false); }
 }
