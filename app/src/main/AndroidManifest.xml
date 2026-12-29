@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.yeh.mzmix2024.displayfix.refactortest"
-    android:versionCode="26"
-    android:versionName="v1.0.6-motion-test">
+    package="com.yeh.mzmix2024.displayfix"
+    android:versionCode="27"
+    android:versionName="v1.0.6">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
@@ -18,7 +18,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="一键修复·重构测试"
+        android:label="一键修复"
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
@@ -31,7 +31,7 @@
         <service
             android:name="com.yeh.mzmix2024.displayfix.refactor.tile.FixTileService"
             android:exported="true"
-            android:label="一键25·重构测试"
+            android:label="一键25km/h"
             android:icon="@drawable/ic_tile"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

@@ -141,7 +141,7 @@ public final class HomeView extends ScrollView {
         root.addView(rule(context, 2, 0, 0));
 
         TextView tileHint = text(context,
-                "下拉控制栏添加「一键25·重构测试」磁贴，点按即开关，不跳转 App，后台自动同步到车辆",
+                "下拉控制栏添加「一键25km/h」磁贴，点按即开关，不跳转 App，后台自动同步到车辆",
                 13, Theme.DIM, false);
         tileHint.setPadding(0, dp(18), 0, dp(8));
         root.addView(tileHint);

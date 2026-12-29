@@ -1,7 +1,7 @@
 package com.yeh.mzmix2024.displayfix.refactor.tile;
 import com.yeh.mzmix2024.displayfix.refactor.data.StateStore;
 import com.yeh.mzmix2024.displayfix.refactor.session.VehicleSession;
-import com.yeh.mzmix2024.displayfix.refactortest.R;
+import com.yeh.mzmix2024.displayfix.R;
 
 import android.os.Build;
 import android.service.quicksettings.Tile;
@@ -40,7 +40,7 @@ public final class FixTileService extends TileService {
         boolean desired = StateStore.desired(this);
         boolean synced = StateStore.synced(this);
         String phase = StateStore.phase(this);
-        tile.setLabel("一键25·重构测试");
+        tile.setLabel("一键25km/h");
         tile.setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_tile));
         tile.setState(desiredKnown && desired ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         if (Build.VERSION.SDK_INT >= 29) {

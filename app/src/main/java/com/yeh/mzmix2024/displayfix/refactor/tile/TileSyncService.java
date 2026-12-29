@@ -2,7 +2,7 @@ package com.yeh.mzmix2024.displayfix.refactor.tile;
 import com.yeh.mzmix2024.displayfix.refactor.data.StateStore;
 import com.yeh.mzmix2024.displayfix.refactor.session.VehicleSession;
 import com.yeh.mzmix2024.displayfix.refactor.ui.MainActivity;
-import com.yeh.mzmix2024.displayfix.refactortest.R;
+import com.yeh.mzmix2024.displayfix.R;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -153,7 +153,7 @@ public final class TileSyncService extends Service implements VehicleSession.Obs
                 : new Notification.Builder(this);
         return builder
                 .setSmallIcon(Icon.createWithResource(this, R.drawable.ic_tile))
-                .setContentTitle("一键25·重构测试")
+                .setContentTitle("一键25km/h")
                 .setContentText(text)
                 .setContentIntent(pending)
                 .setOngoing(true)
