@@ -26,4 +26,3 @@ jobs:
           - APK SHA256：07007f8c6dc1b88cd6f0a7de655f0dbf588bdb732325897d268772f115077ac8
           EOF
           gh release create v1.0.6 release/Mzmix-DisplayFix-v1.0.6.apk --title "一键修复 v1.0.6 正式版" --notes-file /tmp/notes.md || gh release upload v1.0.6 release/Mzmix-DisplayFix-v1.0.6.apk --clobber
-          gh release edit v1.0.6 --prerelease=false --latest
