@@ -1,7 +1,8 @@
 name: Release v1.0.6
 on:
   push:
-    tags: ["v1.0.6"]
+    branches: [main]
+    paths: [".github/workflows/release-v106.yml"]
 permissions:
   contents: write
 jobs:
