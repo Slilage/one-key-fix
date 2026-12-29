@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.yeh.mzmix2024.displayfix"
-    android:versionCode="22"
-    android:versionName="v1.0.2">
+    package="com.yeh.mzmix2024.displayfix.refactortest"
+    android:versionCode="26"
+    android:versionName="v1.0.6-motion-test">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
@@ -18,20 +18,20 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="Mzmix显示修复"
+        android:label="一键修复·重构测试"
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:screenOrientation="portrait">
+        <activity android:name="com.yeh.mzmix2024.displayfix.refactor.ui.MainActivity" android:exported="true" android:launchMode="singleTop" android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
         <service
-            android:name=".DisplayFixTileService"
+            android:name="com.yeh.mzmix2024.displayfix.refactor.tile.FixTileService"
             android:exported="true"
-            android:label="一键25km/h"
+            android:label="一键25·重构测试"
             android:icon="@drawable/ic_tile"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
@@ -41,7 +41,7 @@
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
         </service>
         <service
-            android:name=".TileSyncService"
+            android:name="com.yeh.mzmix2024.displayfix.refactor.tile.TileSyncService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
     </application>
