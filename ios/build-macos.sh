@@ -13,13 +13,14 @@ xcrun --sdk iphoneos clang \
     -arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 \
     -fno-objc-arc -Os -Wall \
     src/main.m -o "$APP/MzmixDisplayFix" \
-    -framework UIKit -framework CoreBluetooth -framework Foundation
+    -framework UIKit -framework CoreBluetooth -framework Foundation -framework QuartzCore
 chmod +x "$APP/MzmixDisplayFix"
+python3 make_icons.py >/dev/null 2>&1 || true
 cp icons/*.png "$APP/"
 cp fonts/misans_regular.ttf fonts/misans_medium.ttf fonts/misans_bold.ttf "$APP/"
 python3 make_plist.py "$APP/Info.plist"
 printf 'APPL????' > "$APP/PkgInfo"
-OUT="${OUT:-Mzmix-DisplayFix-iOS.ipa}"
+OUT="${OUT:-Mzmix-DisplayFix-iOS-v1.0.6.ipa}"
 rm -f "$OUT"
 python3 - "$OUT" <<'PY'
 import os, sys, zipfile

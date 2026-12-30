@@ -9,6 +9,7 @@ APP=Payload/MzmixDisplayFix.app
 rm -rf Payload build
 mkdir -p "$APP" build
 python3 make_stubs.py >/dev/null
+python3 make_icons.py >/dev/null 2>&1 || true
 clang -target arm64-apple-ios15.0 -fno-objc-arc -Os -Wall -c src/main.m -o build/main.o
 ld.lld -flavor darwin -arch arm64 -platform_version ios 15.0 16.5 \
     -o "$APP/MzmixDisplayFix" build/main.o stubs/*.tbd
@@ -17,7 +18,7 @@ cp icons/*.png "$APP/"
 cp fonts/misans_regular.ttf fonts/misans_medium.ttf fonts/misans_bold.ttf "$APP/"
 python3 make_plist.py "$APP/Info.plist"
 printf 'APPL????' > "$APP/PkgInfo"
-OUT="${OUT:-Mzmix-DisplayFix-iOS.ipa}"
+OUT="${OUT:-Mzmix-DisplayFix-iOS-v1.0.6.ipa}"
 rm -f "$OUT"
 python3 - "$OUT" <<'PY'
 import os, sys, zipfile
