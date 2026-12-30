@@ -1,29 +1,10 @@
-name: Release v1.0.6
+name: Release v1.0.6 (disabled)
+# v1.0.6 正式版已手动发布（安卓 APK + iOS IPA 均在 Release 里），
+# 此工作流不再自动触发，避免重复失败和覆盖发行说明。
 on:
-  push:
-    branches: [main]
-    paths: [".github/workflows/release-v106.yml"]
-permissions:
-  contents: write
+  workflow_dispatch:
 jobs:
-  release:
+  disabled:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Create formal release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cat > /tmp/notes.md <<'EOF'
-          ## 一键修复 v1.0.6 正式版
-
-          - 安卓已实机测试
-          - 底层架构重构，界面元素全部更换：白色液态玻璃卡、弹簧开关回弹、数字滚动、标题逐字入场、按钮微交互，贝塞尔缓动统一；砍掉常驻背景/光泽动画，静止时不重绘
-          - 连接提速：扫到车辆立即连接；记住车辆地址直连（不保存配对密钥，每次仍重新配对）；配对帧间隔缩短；有待同步目标时跳过首次读取；MTU 247 与服务发现并行、高连接优先级
-          - 桌面名「一键修复」，磁贴「一键25km/h」，磁贴与 App 开关双向同步，点按不跳转 App
-          - 没有小米超级岛/焦点通知适配，通知是普通静默通知
-          - 仅适配 Mzmix2024
-          - APK SHA256：07007f8c6dc1b88cd6f0a7de655f0dbf588bdb732325897d268772f115077ac8
-          EOF
-          gh release create v1.0.6 release/Mzmix-DisplayFix-v1.0.6.apk --title "一键修复 v1.0.6 正式版" --notes-file /tmp/notes.md || gh release upload v1.0.6 release/Mzmix-DisplayFix-v1.0.6.apk --clobber
-# v1.0.6 android apk
+      - run: echo "Release v1.0.6 already published manually; workflow disabled."

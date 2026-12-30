@@ -1,27 +1,8 @@
-name: Release motion test
+name: Release motion (disabled, superseded by Release v1.0.6)
 on:
-  push:
-    tags: ["v1.0.6-motion-test"]
-permissions:
-  contents: write
+  workflow_dispatch:
 jobs:
-  release:
+  disabled:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Create release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cat > /tmp/notes.md <<'EOF'
-          ## 一键修复 v1.0.6-motion-test（Android 测试版）
-
-          - 底层架构重构，界面元素全部更换：白色液态玻璃卡、弹簧开关回弹、数字滚动、标题逐字入场、按钮微交互，贝塞尔缓动统一；砍掉常驻背景/光泽动画，静止时不重绘
-          - 连接提速：扫到车辆立即连接；记住车辆地址直连（不保存配对密钥，每次仍重新配对）；配对帧间隔缩短；有待同步目标时跳过首次读取；MTU 247 与服务发现并行、高连接优先级
-          - 磁贴与 App 开关双向同步：App 开磁贴开，App 关磁贴关；磁贴点按不跳转 App，后台扫描配对写入并回读确认
-          - 没有小米超级岛/焦点通知适配，通知是普通静默通知
-          - 独立包名、独立签名的测试版（桌面名「一键修复·重构测试」，磁贴「一键25·重构测试」），与正式版可共存
-          - 仅适配 Mzmix2024，未经实机/实车测试
-          - APK SHA256：c7ee2d60c195e0d04cf1324ff0e466258bc6567e82d944cd5b7ae90af1f47ffd
-          EOF
-          gh release create v1.0.6-motion-test release/Mzmix-DisplayFix-v1.0.6-motion-test.apk --title "一键修复 v1.0.6-motion-test 白色动效测试版" --notes-file /tmp/notes.md --prerelease || gh release upload v1.0.6-motion-test release/Mzmix-DisplayFix-v1.0.6-motion-test.apk --clobber
+      - run: echo "Superseded by .github/workflows/release-v106.yml"

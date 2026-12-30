@@ -14,6 +14,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Pillow (icon generation)
+        run: python3 -m pip install --quiet pillow
+
       - name: Build unsigned IPA
         working-directory: ios
         run: ./build-macos.sh
@@ -21,7 +24,7 @@ jobs:
       - name: Verify IPA contents
         working-directory: ios
         run: |
-          unzip -l Mzmix-DisplayFix-iOS.ipa
+          unzip -l Mzmix-DisplayFix-iOS-v1.0.6.ipa
           test -f Payload/MzmixDisplayFix.app/Info.plist
           test -f Payload/MzmixDisplayFix.app/AppIcon1024.png
           test -f Payload/MzmixDisplayFix.app/misans_regular.ttf
@@ -31,5 +34,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Mzmix-DisplayFix-iOS
-          path: ios/Mzmix-DisplayFix-iOS.ipa
+          path: ios/Mzmix-DisplayFix-iOS-v1.0.6.ipa
           if-no-files-found: error
