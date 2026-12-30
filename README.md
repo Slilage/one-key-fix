@@ -9,10 +9,10 @@
 
 本项目提供 Android 和 iOS 双版本
 
-- `Mzmix-DisplayFix.apk` 为 Android 版 v1.0.6 正式版，白色液态玻璃优雅动效、底层重构、连接提速，已实机测试
-- `Mzmix-DisplayFix-iOS.ipa` 为 iOS 版 v1.0.1，未签名，需自行签名安装，源码在 `ios/` 目录
+- `Mzmix-DisplayFix-v1.0.6.apk` 为 Android 版 v1.0.6 正式版，白色液态玻璃优雅动效、底层重构、连接提速，已实机测试
+- `Mzmix-DisplayFix-iOS-v1.0.6.ipa` 为 iOS 版 v1.0.6 正式版，与安卓一模一样（白色液态玻璃、弹簧开关、数字滚动、逐字入场、开屏旋转、高刷；扫到即连、直连、配对 100ms、跳过预读；开关待同步；无同意弹窗；iOS 无磁贴），已实机测试，未签名，需自行签名安装，源码在 `ios/` 目录
 
-Android 版 v1.0.6 已实机测试
+Android 与 iOS 版 v1.0.6 均已实机测试
 
 ## 声明
 
@@ -43,4 +43,4 @@ cd ios
 ./build-macos.sh
 ```
 
-产物为未签名 `Mzmix-DisplayFix-iOS.ipa`，请自行签名安装。推送 `ios/` 目录变更到 main 时，GitHub Actions 工作流 `Build iOS` 会自动构建并上传 IPA 产物，也可在 Actions 页面手动触发。推送 Android 源码变更到 main 时，工作流 `Build Android` 会自动构建未签名 APK 产物，也可在 Actions 页面手动触发
+产物为未签名 `Mzmix-DisplayFix-iOS-v1.0.6.ipa`，请自行签名安装。推送 `ios/` 目录变更到 main 时，GitHub Actions 工作流 `Build iOS` 会自动构建并上传 IPA 产物，也可在 Actions 页面手动触发。推送 Android 源码变更到 main 时，工作流 `Build Android` 会自动构建未签名 APK 产物，也可在 Actions 页面手动触发
